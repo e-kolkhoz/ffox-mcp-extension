@@ -38,6 +38,9 @@ live in `SPEC.md` / `SPEC.ru.md`; keep both in sync.
   `dist/firefox-tab-mcp.xpi`. Rebuild `dist/` only when a build is
   ready to hand over, then ask the user to load it again in
   `about:debugging`.
+- When copying build artifacts, `firefox-tab-mcp.xpi` does NOT match
+  the glob `firefox-tab-mcp-*` (no hyphen before `.xpi`). Copy it
+  explicitly and always verify the XPI manifest contents afterwards.
 - Never kill Firefox by name: the user's real browser is running. Kill
   only the PIDs you started.
 - This machine's environment has an authenticated HTTP proxy; a test
