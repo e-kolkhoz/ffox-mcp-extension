@@ -95,7 +95,7 @@ func TestXPILayout(t *testing.T) {
 			t.Fatalf("manifest_version: %v", m)
 		}
 		id := m["browser_specific_settings"].(map[string]any)["gecko"].(map[string]any)["id"]
-		if id != "firefox-tab-mcp@local.invalid" {
+		if id != "firefox-tab-mcp@e-kolkhoz.github.io" {
 			t.Fatalf("gecko id: %v", id)
 		}
 	}
@@ -171,7 +171,7 @@ func TestInstallLifecycle(t *testing.T) {
 		t.Fatalf("manifest: %s", data)
 	}
 	ext := m["allowed_extensions"].([]any)
-	if len(ext) != 1 || ext[0] != "firefox-tab-mcp@local.invalid" {
+	if len(ext) != 1 || ext[0] != "firefox-tab-mcp@e-kolkhoz.github.io" {
 		t.Fatalf("allowed_extensions: %v", ext)
 	}
 	resolved, _ := filepath.EvalSymlinks(bin)

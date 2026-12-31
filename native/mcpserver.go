@@ -28,7 +28,7 @@ var supportedRevisions = []string{
 
 var serverInfo = map[string]any{
 	"name":    "firefox-tab-mcp",
-	"version": "0.6.0",
+	"version": "0.6.1",
 }
 
 const (

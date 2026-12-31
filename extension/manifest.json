@@ -1,12 +1,23 @@
 {
   "manifest_version": 2,
   "name": "Вкладка для ассистента",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "description": "Даёт ассистенту доступ к выбранной вкладке с вашего разрешения.",
+  "homepage_url": "https://github.com/e-kolkhoz/ffox-mcp-extension",
+  "developer": {
+    "name": "e-kolkhoz",
+    "url": "https://github.com/e-kolkhoz"
+  },
   "browser_specific_settings": {
     "gecko": {
-      "id": "firefox-tab-mcp@local.invalid",
-      "strict_min_version": "138.0"
+      "id": "firefox-tab-mcp@e-kolkhoz.github.io",
+      "strict_min_version": "138.0",
+      "data_collection_permissions": {
+        "required": [
+          "websiteContent",
+          "browsingActivity"
+        ]
+      }
     }
   },
   "incognito": "not_allowed",

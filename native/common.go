@@ -20,7 +20,7 @@ import (
 	"unicode/utf8"
 )
 
-const extensionID = "firefox-tab-mcp@local.invalid"
+const extensionID = "firefox-tab-mcp@e-kolkhoz.github.io"
 const hostName = "firefox_tab_mcp"
 const socketBasename = "firefox-tab-mcp.sock"
 const lockBasename = "firefox-tab-mcp.lock"

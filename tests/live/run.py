@@ -20,6 +20,7 @@ import json
 import os
 import queue
 import platform
+import re
 import shutil
 import socket
 import subprocess
@@ -31,8 +32,10 @@ import zipfile
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent.parent
-EXT_ID = 'firefox-tab-mcp@local.invalid'
-BUTTON_ID = 'firefox-tab-mcp_local_invalid-BAP'
+EXT_ID = 'firefox-tab-mcp@e-kolkhoz.github.io'
+# Firefox builds the toolbar widget id from the extension id:
+# lowercased, every char outside [a-z0-9_-] becomes '_', plus '-BAP'.
+BUTTON_ID = re.sub(r'[^a-z0-9_-]', '_', EXT_ID.lower()) + '-BAP'
 
 HIDDEN_WORD = 'Секретное'
 REPLACEMENT = 'МЕТКА-ЗАМЕНЫ'

@@ -1,6 +1,6 @@
 # Spec: Firefox tab for the assistant
 
-Version 0.6.0. Russian mirror: [SPEC.ru.md](SPEC.ru.md).
+Version 0.6.1. Russian mirror: [SPEC.ru.md](SPEC.ru.md).
 
 ## 1. Principle
 
@@ -187,6 +187,18 @@ Read-only sharing never runs management actions.
   binary (`native/`, stdlib only).
 - Trust is limited to the OS user. No TCP, no HTTP, no cloud. Nothing
   logs page data, URLs or payloads.
+- The manifest declares
+  `browser_specific_settings.gecko.data_collection_permissions` as
+  `required: ["websiteContent", "browsingActivity"]` (no `optional`
+  key): Mozilla counts any data handled outside the add-on or the
+  local browser as transmission, the native helper is outside both,
+  and passing the shared page's content and its site onward is the
+  add-on's single function — so the declaration is required even
+  though nothing leaves the machine by itself. The per-tab opt-in
+  stays the real enforcement, and on Firefox older than 140, where
+  the built-in consent prompt does not exist, the extension's own
+  explicit per-tab sharing flow with the «Что видит ассистент»
+  preview serves as the custom consent experience.
 - Fully open source and reproducible: `go run ./tools/build` produces
   a byte-identical XPI and one helper binary per OS/arch on every run
   (sorted inputs, normalized UTF-8/LF, ZIP_STORED, fixed timestamps;

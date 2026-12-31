@@ -201,3 +201,13 @@ Firefox **138 или новее**.
 - «Нет связи с программой-помощником.» — откройте окно расширения
   ещё раз: связь переподключается при каждом открытии.
 - `list_tabs` пуст — ни на одной вкладке не стоит галочка чтения.
+
+## Поддержать
+
+Если проект пригодился:
+[![Бусти — поддержать](https://img.shields.io/badge/Бусти-поддержать-orange)](https://boosty.to/e-kolkhoz)
+— https://boosty.to/e-kolkhoz
+
+Связь с автором:
+[issues на GitHub](https://github.com/e-kolkhoz/ffox-mcp-extension/issues)
+или e-kolkhoz@ya.ru.

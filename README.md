@@ -215,3 +215,9 @@ answers `initialize` and `tools/list` with Firefox down; `tools/call`
 returns a tool `isError` saying the bridge is unavailable.
 `dist/firefox-tab-mcp-linux-amd64 --native-host` runs the host role
 manually for socket-level checks.
+
+## Support
+
+If the project is useful to you:
+[![Boosty — support](https://img.shields.io/badge/Boosty-support-orange)](https://boosty.to/e-kolkhoz)
+— https://boosty.to/e-kolkhoz
