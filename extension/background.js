@@ -8,9 +8,13 @@ const CHUNK_BYTES = 32 * 1024;
  * not 32 KiB of wire. */
 const MAX_REPLACEMENT_UNITS = 32 * 1024;
 const PENDING_MS = 2 * 60 * 1000;
+/* Screenshots: jpeg at most this wide, base64 small enough for the
+ * 1 MiB native-messaging frame with JSON slack. */
+const SHOT_MAX_WIDTH = 1280;
+const SHOT_MAX_B64 = 700 * 1024;
 
-const grants = new Map();  // tabId -> { tabId, origin, pattern, control, snapshot, lastReadAt }
-let pending = null;        // { tabId, origin, pattern, control, at } while Firefox asks the user for the site permission
+const grants = new Map();  // tabId -> { tabId, origin, pattern, control, screenshot, snapshot, lastReadAt }
+let pending = null;        // { tabId, origin, pattern, control, screenshot, at } while Firefox asks the user for the site permission
 let controlSeq = 0;        // g.control: 0 = management off, >0 = generation
 let port = null;           // native helper
 let helper = 'off';        // 'on' | 'off' | 'missing'
@@ -132,7 +136,7 @@ async function grantPending() {
   if (!tab || originOf(tab.url || '') !== p.origin) return;
   grants.set(p.tabId, { tabId: p.tabId, origin: p.origin,
     pattern: p.pattern, control: p.control ? ++controlSeq : 0,
-    snapshot: null, lastReadAt: null });
+    screenshot: !!p.screenshot, snapshot: null, lastReadAt: null });
   paint(p.tabId);
 }
 
@@ -249,6 +253,7 @@ async function stateFor(tabId) {
     permitted: permitted,
     read: !!live,
     control: live ? live.control !== 0 : false,
+    screenshot: live ? !!live.screenshot : false,
     lastReadAt: live ? live.lastReadAt : null,
     helper: helper,
     others: others,
@@ -311,11 +316,13 @@ async function handlePopup(msg) {
       const g = grants.get(msg.tabId);
       if (g && g.origin === origin) {
         g.control = msg.control ? (g.control || ++controlSeq) : 0;
+        g.screenshot = !!msg.screenshot;
         paint(msg.tabId);
       } else {
         pending = { tabId: msg.tabId, origin: origin,
                     pattern: sitePattern(origin),
-                    control: !!msg.control, at: Date.now() };
+                    control: !!msg.control, screenshot: !!msg.screenshot,
+                    at: Date.now() };
         await grantPending();
       }
     }
@@ -343,6 +350,33 @@ async function handlePopup(msg) {
 }
 
 /* ---- native bridge --------------------------------------------------- */
+
+/* captureTab is injected only when the extension holds the literal
+ * <all_urls> permission (Firefox schema) — this extension never does,
+ * so in practice captureVisibleTab is the path and only the active
+ * tab can be captured. captureTab is still preferred when present:
+ * it captures the exact tab even in the background. */
+function shotCapture(tab, scale, quality) {
+  const opts = { format: 'jpeg', quality: quality };
+  if (scale !== null) opts.scale = scale;
+  if (typeof browser.tabs.captureTab === 'function') {
+    return browser.tabs.captureTab(tab.id, opts);
+  }
+  return browser.tabs.captureVisibleTab(tab.windowId, opts);
+}
+
+/* The capture API answers with a bare data URL; pixel dimensions come
+ * from decoding it. */
+function shotSize(url) {
+  return new Promise((resolve) => {
+    if (typeof Image !== 'function') { resolve(null); return; }
+    const img = new Image();
+    img.onload = () => resolve(
+      { width: img.naturalWidth || 0, height: img.naturalHeight || 0 });
+    img.onerror = () => resolve(null);
+    img.src = url;
+  });
+}
 
 async function onNativeMessage(p, msg) {
   if (!msg || typeof msg !== 'object' ||
@@ -424,6 +458,73 @@ async function handleNative(msg) {
     return { ok: true,
       result: Object.assign({}, snap,
         { html: part.text, next: part.done ? null : part.next }) };
+  }
+  if (msg.op === 'screenshot') {
+    if (!g.screenshot) {
+      return { ok: false, error:
+        'Screenshots are not allowed for this tab. The user can allow them in the extension popup.' };
+    }
+    const off = 'Access to this tab was turned off.';
+    let tab = null;
+    try { tab = await browser.tabs.get(g.tabId); } catch (e) {}
+    if (!tab || grants.get(g.tabId) !== g ||
+        originOf(tab.url || '') !== g.origin) {
+      return { ok: false, error: off };
+    }
+    const canInactive = typeof browser.tabs.captureTab === 'function';
+    if (!canInactive && !tab.active) {
+      return { ok: false, error: 'Only the active tab can be captured.' };
+    }
+    let held = false;
+    try {
+      held = await browser.permissions.contains(
+        { origins: [g.pattern] });
+    } catch (e) {}
+    if (!held || grants.get(g.tabId) !== g || !g.screenshot) {
+      return { ok: false, error: off };
+    }
+    /* Width guess from the tab's CSS viewport; the first capture is
+     * measured and retried once with a corrected scale (or lower
+     * quality when the jpeg alone is too heavy). */
+    const widthCss = tab.width > 0 ? tab.width : 0;
+    let scale = widthCss ? Math.min(1, SHOT_MAX_WIDTH / widthCss) : null;
+    let quality = 70;
+    let url = null, dims = null;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        url = await shotCapture(tab, scale, quality);
+      } catch (e) {
+        return { ok: false, error: 'Cannot capture this tab right now.' };
+      }
+      dims = url ? await shotSize(url) : null;
+      const b64len = url ? url.length - url.indexOf(',') - 1 : 0;
+      if (!dims || !dims.width || !dims.height) {
+        return { ok: false, error: 'Cannot capture this tab right now.' };
+      }
+      const wide = dims.width > SHOT_MAX_WIDTH;
+      const big = b64len > SHOT_MAX_B64;
+      if (!wide && !big) break;
+      if (attempt === 1) {
+        return { ok: false, error: 'The screenshot is too large.' };
+      }
+      scale = (scale === null ? 1 : scale) *
+        (wide ? (SHOT_MAX_WIDTH / dims.width) * 0.95 : 1) * (big ? 0.6 : 1);
+      if (big) quality = 45;
+      url = null;
+    }
+    /* The capture await is a race window: nothing may have been
+     * revoked nor the tab navigated while it ran. */
+    let after = null;
+    try { after = await browser.tabs.get(g.tabId); } catch (e) {}
+    if (!after || grants.get(g.tabId) !== g || !g.screenshot ||
+        originOf(after.url || '') !== g.origin) {
+      return { ok: false, error: off };
+    }
+    return { ok: true, result: {
+      image: url.slice(url.indexOf(',') + 1),
+      mimeType: 'image/jpeg',
+      width: dims.width,
+      height: dims.height } };
   }
   /* Management: all five ops need the same control flag. The grant
    * generation is rechecked around the inject so nothing released or

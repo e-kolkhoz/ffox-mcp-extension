@@ -10,12 +10,13 @@ const flush = () => new Promise((r) => setImmediate(r));
 
 /* Boot popup.js with a fake DOM + scripted background replies. */
 function bootPopup({ state, tabUrl, replies } = {}) {
-  const ids = ['site', 'version', 'read', 'control', 'last', 'helper',
+  const ids = ['site', 'version', 'read', 'shot', 'shotNote', 'control',
+               'last', 'helper',
                'seen', 'seenHtml', 'seenOut', 'seenTrunc', 'seenErr',
                'words', 'others', 'othersN', 'stopAll'];
   const els = {};
   for (const id of ids) els[id] = fe('div');
-  for (const id of ['read', 'control', 'seenHtml']) els[id].type = 'checkbox';
+  for (const id of ['read', 'shot', 'control', 'seenHtml']) els[id].type = 'checkbox';
   const h = {
     els,
     sent: [],
@@ -25,7 +26,7 @@ function bootPopup({ state, tabUrl, replies } = {}) {
   const base = Object.assign({
     site: 'a.test', origin: 'https://a.test',
     pattern: 'https://a.test/*', permitted: true,
-    read: false, control: false, lastReadAt: null,
+    read: false, control: false, screenshot: false, lastReadAt: null,
     helper: 'on', others: 0, words: 0,
   }, state);
   const browser = {
@@ -38,7 +39,8 @@ function bootPopup({ state, tabUrl, replies } = {}) {
         const r = replies && replies[m.op];
         if (r !== undefined) return typeof r === 'function' ? r(m) : r;
         return Object.assign({}, base, m.op === 'set'
-          ? { read: m.read, control: m.control } : {});
+          ? { read: m.read, control: m.control, screenshot: m.screenshot }
+          : {});
       },
     },
     tabs: {
@@ -66,7 +68,7 @@ function bootPopup({ state, tabUrl, replies } = {}) {
 const baseState = () => ({
   site: 'a.test', origin: 'https://a.test',
   pattern: 'https://a.test/*', permitted: true,
-  read: false, control: false, lastReadAt: null,
+  read: false, control: false, screenshot: false, lastReadAt: null,
   helper: 'on', others: 0, words: 0,
 });
 
@@ -190,6 +192,21 @@ test('the management checkbox has the exact spec label', () => {
   assert.match(html, /Может нажимать, заполнять поля и прокручивать\. Действия могут отправить данные или оформить заказ\./);
 });
 
+test('the screenshot checkbox sits between read and control with its warning', () => {
+  const html = fs.readFileSync(
+    new URL('../../extension/popup.html', import.meta.url), 'utf8');
+  const readAt = html.indexOf('id="read"');
+  const shotAt = html.indexOf('id="shot"');
+  const noteAt = html.indexOf('id="shotNote"');
+  const controlAt = html.indexOf('id="control"');
+  assert.ok(readAt >= 0 && shotAt > readAt && noteAt > shotAt &&
+            controlAt > noteAt, 'order: read, shot, note, control');
+  assert.match(html,
+    /id="shot"[^>]*> Ассистент видит снимки страницы/);
+  assert.match(html,
+    /Снимок показывает страницу как на экране: скрытые слова в нём не заменяются\./);
+});
+
 test('version label is set synchronously and survives bad states', async () => {
   // Set before any async state reply arrives.
   const h = bootPopup();
@@ -200,4 +217,68 @@ test('version label is set synchronously and survives bad states', async () => {
   await flush();
   assert.equal(h2.els.site.textContent, 'Эту страницу читать нельзя.');
   assert.equal(h2.els.version.textContent, 'Версия 7.7.7-fake');
+});
+
+test('screenshot checkbox dependencies', async () => {
+  // enabling #shot while read is off -> read on, control stays off
+  const h = bootPopup();
+  await flush();
+  h.els.shot.click();
+  await flush();
+  const s = h.sent.find((m) => m.op === 'set');
+  assert.deepEqual(
+    J({ read: s.read, control: s.control, screenshot: s.screenshot }),
+    { read: true, control: false, screenshot: true });
+
+  // enabling #control never implies screenshots
+  const h2 = bootPopup();
+  await flush();
+  h2.els.control.click();
+  await flush();
+  const s2 = h2.sent.find((m) => m.op === 'set');
+  assert.deepEqual(
+    J({ read: s2.read, control: s2.control, screenshot: s2.screenshot }),
+    { read: true, control: true, screenshot: false });
+
+  // unchecking #read drops screenshots (and control) with it
+  const h3 = bootPopup({ state: { read: true, control: true,
+                                  screenshot: true } });
+  await flush();
+  h3.els.read.click();
+  await flush();
+  const s3 = h3.sent.find((m) => m.op === 'set');
+  assert.deepEqual(
+    J({ read: s3.read, control: s3.control, screenshot: s3.screenshot }),
+    { read: false, control: false, screenshot: false });
+
+  // unchecking only #shot keeps read and control
+  const h4 = bootPopup({ state: { read: true, control: true,
+                                  screenshot: true } });
+  await flush();
+  h4.els.shot.click();
+  await flush();
+  const s4 = h4.sent.find((m) => m.op === 'set');
+  assert.deepEqual(
+    J({ read: s4.read, control: s4.control, screenshot: s4.screenshot }),
+    { read: true, control: true, screenshot: false });
+
+  // checking #control keeps an already-enabled screenshot
+  const h5 = bootPopup({ state: { read: true, control: false,
+                                  screenshot: true } });
+  await flush();
+  h5.els.control.click();
+  await flush();
+  const s5 = h5.sent.find((m) => m.op === 'set');
+  assert.deepEqual(
+    J({ read: s5.read, control: s5.control, screenshot: s5.screenshot }),
+    { read: true, control: true, screenshot: true });
+
+  // render reflects the screenshot flag
+  const h6 = bootPopup({ state: { read: true, screenshot: true } });
+  await flush();
+  assert.equal(h6.els.shot.checked, true);
+  assert.equal(h6.els.shot.disabled, false);
+  const h7 = bootPopup({ state: { site: null, pattern: null } });
+  await flush();
+  assert.equal(h7.els.shot.disabled, true);
 });

@@ -1,6 +1,6 @@
 # Spec: Firefox tab for the assistant
 
-Version 0.5.0. Russian mirror: [SPEC.ru.md](SPEC.ru.md).
+Version 0.6.0. Russian mirror: [SPEC.ru.md](SPEC.ru.md).
 
 ## 1. Principle
 
@@ -12,10 +12,14 @@ with the smallest thing that is still honest about its risks.
 ## 2. How it is used
 
 - The user clicks the toolbar icon on the tab they want to share. The
-  extension popup shows two checkboxes: reading and «Ассистент сам
-  управляет сайтом» (site management). Ticking management while
-  reading is off enables both; unticking management leaves reading
-  on; unticking reading ends both. It also shows when the assistant
+  extension popup shows three checkboxes: reading, «Ассистент видит
+  снимки страницы» (page screenshots) and «Ассистент сам управляет
+  сайтом» (site management). Screenshots and management each depend
+  on reading alone: ticking either one while reading is off enables
+  reading with it but never the other; unticking either leaves the
+  rest as it is; unticking reading ends everything. The screenshot
+  checkbox carries a fixed warning that the picture shows the page
+  as on the screen, hidden words included. It also shows when the assistant
   last read the page and warns when the helper program is not
   connected.
 - The first time on each site Firefox itself asks for the site
@@ -40,8 +44,10 @@ with the smallest thing that is still honest about its risks.
 
 - Off by default. Access means one tab plus one exact site (scheme,
   host and port — a different port is a different site).
-- Reading and management are separate checkboxes; management
-  requires reading to be on.
+- Reading, screenshots and management are separate checkboxes;
+  screenshots and management each require reading to be on, and
+  neither one implies the other. Screenshots change neither the
+  badge nor the tab-icon mark.
 - The popup only enables access for the site it displays: a stale
   popup left over from another site cannot grant it.
 - An MCP call can never grant or widen access; it can only use a tab
@@ -64,6 +70,23 @@ with the smallest thing that is still honest about its risks.
 - `list_tabs` — the shared tabs: tab id, site, masked title, whether
   management is allowed (`control`; `clicks` is kept as a
   compatibility alias).
+- `screenshot` — the visible part of the page as a JPEG image at
+  most 1280 px wide (one corrected retry when the first capture is
+  too wide or too heavy; otherwise a bounded error). Only what is on
+  screen is captured; there is no full-page stitching. The image is
+  the page exactly as rendered: hidden-word masking does not apply
+  to it, so anything visible in the tab, secrets included, is
+  visible in the image. Firefox only injects `tabs.captureTab` for
+  extensions holding the literal `<all_urls>` permission, which this
+  extension never requests, so capture goes through
+  `captureVisibleTab`: only the active tab of its window can be
+  captured (an inactive target is refused outright, never confused
+  with the front tab), and Firefox ties the `activeTab` permission
+  to the document — after a reload or same-site navigation the
+  capture fails with a bounded error until the user clicks the
+  toolbar button again. `tabs.captureTab` is still preferred when
+  present. The exact-origin grant is rechecked before and after the
+  asynchronous capture.
 - The popup's «Что видит ассистент» shows the masked page markup
   locally — it sends nothing and renders no metadata.
 - The extension never reads cookies, site storage, browsing history,
@@ -140,14 +163,18 @@ Read-only sharing never runs management actions.
 
 - Transport: stdio, newline-delimited JSON-RPC 2.0; version
   negotiation over the known revisions; no Streamable HTTP or SSE.
-- Tools: `list_tabs`, `read_page(tab, offset?)`,
+- Tools: `list_tabs`, `read_page(tab, offset?)`, `screenshot(tab)`,
   `list_click_targets(tab)`, `click(tab, target)`,
   `list_fields(tab)`, `fill_field(tab, target, text)`,
   `scroll(tab, direction)`. All reject unknown or extra arguments;
   integers reject booleans. Argument types and limits are enforced
   inside the extension too — a direct bridge call cannot bypass them.
 - Results are JSON in a single text content item; `isError` carries a
-  short English message, never raw browser errors.
+  short English message, never raw browser errors. The one exception
+  is `screenshot`: a success is MCP image content (`type: image`,
+  base64 JPEG), never text-wrapped, and the `screenshot` tool
+  description itself warns that hidden words stay visible in the
+  image and that only the visible part is captured.
 
 ## 8. Local transport and trust boundary
 

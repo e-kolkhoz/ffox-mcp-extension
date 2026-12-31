@@ -29,6 +29,11 @@ function makeHarness() {
     listeners: {},
     calls: [],
     now: Date.now(),
+    capCalls: [],
+    capUrl: 'data:image/jpeg;base64,AAAA',
+    capError: null,
+    capWait: null,
+    imageDims: null,          // url -> {width,height} or null
   };
   class FakeDate extends Date {
     static now() { return h.now; }
@@ -76,6 +81,12 @@ function makeHarness() {
                                { status: h.statusQueue.shift() });
         }
         return t;
+      },
+      captureVisibleTab: async (windowId, opts) => {
+        h.capCalls.push({ windowId, opts });
+        if (h.capWait) await h.capWait;
+        if (h.capError) throw h.capError;
+        return h.capUrl;
       },
       onRemoved: { addListener: (f) => { h.listeners.tabRemoved = f; } },
     },
@@ -133,7 +144,22 @@ function makeHarness() {
     },
   };
   h.browser = browser;
+  class FakeImage {
+    constructor() { this.naturalWidth = 0; this.naturalHeight = 0; }
+    set src(u) {
+      const d = typeof h.imageDims === 'function'
+        ? h.imageDims(u) : { width: 100, height: 50 };
+      if (d) {
+        this.naturalWidth = d.width;
+        this.naturalHeight = d.height;
+        if (this.onload) this.onload();
+      } else if (this.onerror) {
+        this.onerror();
+      }
+    }
+  }
   const ctx = vm.createContext({ browser, Date: FakeDate, URL,
+                                 Image: FakeImage,
                                  setTimeout: (f) => (f(), 0) });
   for (const f of ['document.js', 'clicks.js', 'mask.js',
                    'tab-icon.js', 'background.js']) {
@@ -146,6 +172,7 @@ function makeHarness() {
 
 function makeTab(h, id, url, bodyKids) {
   const tab = { id, url, title: 'Tab ' + id, status: 'complete',
+                active: true, width: 1280, height: 800, windowId: 1,
                 ctx: docContext(url, bodyKids || [text('page')]) };
   h.tabs.set(id, tab);
   return tab;
@@ -197,12 +224,14 @@ const nat = async (h, msg) => {
   return h.posted.find((m) => m.id === msg.id);
 };
 
-async function grant(h, id, url, { permitted = true, control = false } = {}) {
+async function grant(h, id, url,
+    { permitted = true, control = false, screenshot = false } = {}) {
   const tab = makeTab(h, id, url);
   const origin = new URL(url).origin;
   if (permitted) h.perms.add(origin + '/*');
   await sendPopup(h, { op: 'set', tabId: id, read: true,
-                       control: control, origin: origin });
+                       control: control, screenshot: screenshot,
+                       origin: origin });
   return tab;
 }
 
@@ -1024,4 +1053,141 @@ test('tab icon: pagehide tears down its own marker only', async () => {
   await flush();
   assert.equal(h.iconCalls, 2);
   assert.equal(h.iconPorts.length, 2);
+});
+
+test('screenshot op: gating, capture options, shape', async () => {
+  const h = makeHarness();
+  await grant(h, 1, 'https://a.test/p');
+
+  // no screenshot flag -> exact refusal
+  let r = await nat(h, { id: 1, op: 'screenshot', tab: 1 });
+  assert.equal(r.ok, false);
+  assert.equal(r.error,
+    'Screenshots are not allowed for this tab. The user can allow them in the extension popup.');
+
+  // enable screenshots through the popup path
+  await sendPopup(h, { op: 'set', tabId: 1, read: true, control: false,
+                       screenshot: true, origin: 'https://a.test' });
+  let s = await sendPopup(h, { op: 'state', tabId: 1 });
+  assert.equal(s.screenshot, true, 'state carries the flag');
+
+  r = await nat(h, { id: 2, op: 'screenshot', tab: 1 });
+  assert.equal(r.ok, true);
+  assert.equal(r.result.mimeType, 'image/jpeg');
+  assert.equal(r.result.image, 'AAAA', 'base64 without the data prefix');
+  assert.equal(r.result.width, 100);
+  assert.equal(r.result.height, 50);
+  const call = h.capCalls[h.capCalls.length - 1];
+  assert.equal(call.windowId, 1);
+  assert.equal(call.opts.format, 'jpeg');
+  assert.equal(call.opts.quality, 70);
+  assert.equal(call.opts.scale, 1, '1280 css-wide tab needs no shrink');
+
+  // wider viewport: scale guess shrinks to the 1280 cap
+  const t = h.tabs.get(1);
+  t.width = 2560;
+  await nat(h, { id: 3, op: 'screenshot', tab: 1 });
+  assert.equal(h.capCalls[h.capCalls.length - 1].opts.scale, 0.5);
+  t.width = 1280;
+
+  // inactive tab cannot be captured without captureTab
+  t.active = false;
+  r = await nat(h, { id: 4, op: 'screenshot', tab: 1 });
+  assert.equal(r.ok, false);
+  assert.equal(r.error, 'Only the active tab can be captured.');
+  t.active = true;
+
+  // capture failure is bounded
+  h.capError = new Error('Missing activeTab permission');
+  r = await nat(h, { id: 5, op: 'screenshot', tab: 1 });
+  assert.equal(r.ok, false);
+  assert.equal(r.error, 'Cannot capture this tab right now.');
+  h.capError = null;
+
+  // unknown tab id
+  r = await nat(h, { id: 6, op: 'screenshot', tab: 99 });
+  assert.equal(r.ok, false);
+  assert.equal(r.error,
+    'No access to this tab. Call list_tabs to see the shared tabs.');
+});
+
+test('screenshot retry: too wide, too heavy, decode failure', async () => {
+  const h = makeHarness();
+  await grant(h, 1, 'https://a.test/p', { screenshot: true });
+
+  // first capture measures over 1280 wide: one retry with corrected scale
+  h.imageDims = (u) => h.capCalls.length === 1
+    ? { width: 2000, height: 1000 } : { width: 1200, height: 600 };
+  let r = await nat(h, { id: 1, op: 'screenshot', tab: 1 });
+  assert.equal(r.ok, true);
+  assert.equal(r.result.width, 1200);
+  assert.equal(h.capCalls.length, 2);
+  const s2 = h.capCalls[1].opts.scale;
+  assert.ok(s2 < 1 && s2 > 0.4, 'corrected scale, got ' + s2);
+
+  // oversize base64 stays oversize -> bounded error
+  h.capCalls.length = 0;
+  h.capUrl = 'data:image/jpeg;base64,' + 'A'.repeat(701 * 1024);
+  h.imageDims = () => ({ width: 100, height: 50 });
+  r = await nat(h, { id: 2, op: 'screenshot', tab: 1 });
+  assert.equal(r.ok, false);
+  assert.equal(r.error, 'The screenshot is too large.');
+  assert.equal(h.capCalls.length, 2, 'exactly one retry');
+  assert.equal(h.capCalls[1].opts.quality, 45);
+  h.capUrl = 'data:image/jpeg;base64,AAAA';
+
+  // undecodable capture -> bounded error
+  h.imageDims = () => null;
+  r = await nat(h, { id: 3, op: 'screenshot', tab: 1 });
+  assert.equal(r.ok, false);
+  assert.equal(r.error, 'Cannot capture this tab right now.');
+});
+
+test('screenshot race: revoke while the capture is in flight', async () => {
+  const h = makeHarness();
+  await grant(h, 1, 'https://a.test/p', { screenshot: true });
+  let release;
+  h.capWait = new Promise((res) => { release = res; });
+  const pending = nat(h, { id: 1, op: 'screenshot', tab: 1 });
+  await flush();
+  await sendPopup(h, { op: 'set', tabId: 1, read: false,
+                       control: false, screenshot: false,
+                       origin: 'https://a.test' });
+  release();
+  const r = await pending;
+  assert.equal(r.ok, false);
+  assert.equal(r.error, 'Access to this tab was turned off.');
+});
+
+test('screenshot prefers captureTab when injected; inactive works', async () => {
+  const h = makeHarness();
+  const calls = [];
+  h.browser.tabs.captureTab = async (tabId, opts) => {
+    calls.push({ tabId, opts });
+    return 'data:image/jpeg;base64,BBBB';
+  };
+  await grant(h, 1, 'https://a.test/p', { screenshot: true });
+  h.tabs.get(1).active = false;
+  const r = await nat(h, { id: 1, op: 'screenshot', tab: 1 });
+  assert.equal(r.ok, true);
+  assert.equal(r.result.image, 'BBBB');
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].tabId, 1);
+  assert.equal(h.capCalls.length, 0, 'captureVisibleTab untouched');
+});
+
+test('popup set toggles screenshot on a live grant', async () => {
+  const h = makeHarness();
+  await grant(h, 1, 'https://a.test/p');
+  let s = await sendPopup(h, { op: 'state', tabId: 1 });
+  assert.equal(s.screenshot, false);
+  await sendPopup(h, { op: 'set', tabId: 1, read: true, control: false,
+                       screenshot: true, origin: 'https://a.test' });
+  s = await sendPopup(h, { op: 'state', tabId: 1 });
+  assert.equal(s.screenshot, true);
+  await sendPopup(h, { op: 'set', tabId: 1, read: true, control: true,
+                       screenshot: false, origin: 'https://a.test' });
+  s = await sendPopup(h, { op: 'state', tabId: 1 });
+  assert.equal(s.screenshot, false);
+  assert.equal(s.control, true, 'control untouched by the shot toggle');
 });

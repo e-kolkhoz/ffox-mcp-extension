@@ -276,9 +276,12 @@ class Mcp:
     def call(self, name, args=None):
         r = self._req('tools/call', {'name': name, 'arguments': args or {}})
         res = r.get('result') or {}
-        text = (res.get('content') or [{}])[0].get('text', '')
+        item = (res.get('content') or [{}])[0]
         if res.get('isError'):
-            return 'err', text
+            return 'err', item.get('text', '')
+        if item.get('type') == 'image':
+            return 'img', item
+        text = item.get('text', '')
         try:
             return 'ok', json.loads(text)
         except ValueError:
@@ -367,6 +370,9 @@ POPUP_STATE = ('(c, done) => {'
     "    done({site: g('site').textContent, read: r.checked,"
     '      readDisabled: r.disabled, control: k.checked,'
     '      controlDisabled: k.disabled,'
+    "      shot: g('shot') ? g('shot').checked : null,"
+    "      shotDisabled: g('shot') ? g('shot').disabled : null,"
+    "      shotNote: g('shotNote') ? g('shotNote').textContent : '',"
     "      helperHidden: g('helper').hidden,"
     "      helperText: g('helper').textContent,"
     "      lastHidden: g('last').hidden,"
@@ -458,6 +464,27 @@ def screenshot(mn):
         except Exception:
             pass
         time.sleep(0.3)
+
+
+def jpeg_dims(data):
+    """(width, height) from the SOF marker of a jpeg, or None."""
+    i = 2
+    while i + 9 < len(data):
+        if data[i] != 0xFF:
+            i += 1
+            continue
+        m = data[i + 1]
+        if m in (0xC0, 0xC1, 0xC2):
+            return ((data[i + 7] << 8) | data[i + 8],
+                    (data[i + 5] << 8) | data[i + 6])
+        if m in (0xD8, 0x01) or 0xD0 <= m <= 0xD7:
+            i += 2
+            continue
+        ln = (data[i + 2] << 8) | data[i + 3]
+        if ln < 2:
+            return None
+        i += 2 + ln
+    return None
 
 
 def must(pair, what):
@@ -742,6 +769,87 @@ def main():
             check(st_ == 'err' and 'not allowed' in err,
                   name + ' allowed under read-only: ' + str(err))
         ok('manage-refused')
+
+        open_popup(mn)
+        st = popup_call(mn, POPUP_STATE)
+        check(st['shot'] is False and st['shotDisabled'] is False,
+              'shot box initial: ' + str(st))
+        check('скрытые слова' in st['shotNote'],
+              'shot warning missing: ' + repr(st['shotNote']))
+        st_, err = mcp.call('screenshot', {'tab': tab_id})
+        check(st_ == 'err' and 'Screenshots are not allowed' in err,
+              'screenshot allowed without the box: ' + str(err))
+
+        popup_click(mn, '#shot')
+        wait_true(lambda: (lambda s: s if s['shot'] else None)(
+            popup_call(mn, POPUP_STATE)), 'shot applied')
+        check(badge(mn) == 'ВКЛ', 'badge changed by shot: ' + str(badge(mn)))
+        st_, img = mcp.call('screenshot', {'tab': tab_id})
+        check(st_ == 'img',
+              'screenshot did not return image content: ' + str(img)[:150])
+        check(img.get('mimeType') == 'image/jpeg',
+              'mimeType: ' + str(img.get('mimeType')))
+        check('text' not in img, 'image item carries text')
+        raw = base64.b64decode(img['data'])
+        check(raw[:2] == b'\xff\xd8', 'not a jpeg: ' + raw[:8].hex())
+        dims = jpeg_dims(raw)
+        check(dims is not None and 100 < dims[0] <= 1280 and dims[1] > 50,
+              'odd jpeg dims: ' + str(dims))
+        check(len(img['data']) <= 700 * 1024,
+              'shot base64 too long: %d' % len(img['data']))
+        print('  shot jpeg %sx%s, %d bytes' % (dims[0], dims[1], len(raw)))
+        ok('screenshot')
+
+        # Another tab in front: the shared one cannot be captured.
+        mn.js('window.__ftmX = gBrowser.addTab("about:blank",'
+              ' {triggeringPrincipal:'
+              'Services.scriptSecurityManager.getSystemPrincipal()});'
+              ' gBrowser.selectedTab = window.__ftmX;'
+              ' gBrowser.selectedBrowser.focus(); "t"')
+        time.sleep(0.8)
+        st_, err = mcp.call('screenshot', {'tab': tab_id})
+        check(st_ == 'err' and err == 'Only the active tab can be captured.',
+              'inactive capture: ' + str(err))
+        mn.js('gBrowser.removeTab(window.__ftmX);'
+              ' window.__ftmX = null;'
+              ' gBrowser.selectedTab = gBrowser.tabs[0]; "x"')
+        time.sleep(0.8)
+        st_, img = mcp.call('screenshot', {'tab': tab_id})
+        check(st_ == 'img', 'capture after reactivating: ' + str(img)[:150])
+        ok('screenshot-inactive')
+
+        # Reload keeps the grant but Firefox drops the activeTab
+        # permission with the old document: capture must fail until
+        # the user clicks the toolbar button again.
+        mn.js('gBrowser.selectedTab.linkedBrowser.reload(); "r"')
+        time.sleep(2.0)
+        st_, err = mcp.call('screenshot', {'tab': tab_id})
+        check(st_ == 'err' and err == 'Cannot capture this tab right now.',
+              'capture after reload: ' + str(err))
+        open_popup(mn)
+        popup_call(mn, POPUP_STATE)
+        st_, img = mcp.call('screenshot', {'tab': tab_id})
+        check(st_ == 'img',
+              'capture after reopening the popup: ' + str(img)[:150])
+        ok('screenshot-reload')
+
+        # Reading off takes screenshots with it.
+        st_, img = mcp.call('screenshot', {'tab': tab_id})
+        popup_click(mn, '#read')
+        wait_true(lambda: (lambda s: s if not s['read'] else None)(
+            popup_call(mn, POPUP_STATE)), 'read off')
+        st_2, err = mcp.call('screenshot', {'tab': tab_id})
+        check(st_2 == 'err' and 'No access' in err,
+              'screenshot after read off: ' + str(err))
+        st = popup_call(mn, POPUP_STATE)
+        check(st['shot'] is False, 'shot box still on after read off')
+        popup_click(mn, '#read')
+        wait_true(lambda: (lambda s: s if s['read'] else None)(
+            popup_call(mn, POPUP_STATE)), 'read back on')
+        st = popup_call(mn, POPUP_STATE)
+        check(st['shot'] is False,
+              'screenshots re-enabled with read: ' + str(st))
+        ok('screenshot-revoke')
 
         open_popup(mn)
         popup_call(mn, POPUP_STATE)      # wait for enabled boxes

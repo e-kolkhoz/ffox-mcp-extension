@@ -836,8 +836,8 @@ func TestGatingToolsBeforeInitialized(t *testing.T) {
 		names[i] = tm["name"].(string)
 		byName[names[i]] = tm
 	}
-	want := []string{"list_tabs", "read_page", "list_click_targets",
-		"click", "list_fields", "fill_field", "scroll"}
+	want := []string{"list_tabs", "read_page", "screenshot",
+		"list_click_targets", "click", "list_fields", "fill_field", "scroll"}
 	if strings.Join(names, ",") != strings.Join(want, ",") {
 		t.Fatalf("tools: %v", names)
 	}
@@ -1186,6 +1186,84 @@ func TestExactBridgeRequestAndAck(t *testing.T) {
 	if pl["scrolled"] != false {
 		t.Fatalf("payload: %v", pl)
 	}
+}
+
+func TestScreenshotImageContent(t *testing.T) {
+	e := newHostEnv(t)
+	host := startHostWait(t, e)
+	defer cleanupHost(t, host)
+	p := spawnMCP(t, e)
+	initMCP(t, p, "2025-11-25")
+
+	mcpNote(t, p, map[string]any{
+		"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+		"params": map[string]any{"name": "screenshot",
+			"arguments": map[string]any{"tab": 7}}})
+	req := readNM(t, host.outR)
+	if req["op"] != "screenshot" || req["tab"] != float64(7) {
+		t.Fatalf("frame: %v", req)
+	}
+	writeNM(t, host.inW, map[string]any{
+		"id": req["id"], "ok": true,
+		"result": map[string]any{
+			"image": "AAAA", "mimeType": "image/jpeg",
+			"width": 100, "height": 50}})
+	r := mcpRead(t, p.outBuf)
+	content := r["result"].(map[string]any)["content"].([]any)
+	item := content[0].(map[string]any)
+	if item["type"] != "image" || item["data"] != "AAAA" ||
+		item["mimeType"] != "image/jpeg" {
+		t.Fatalf("image content: %v", item)
+	}
+	if _, has := item["text"]; has {
+		t.Fatalf("image item must not carry text: %v", item)
+	}
+	if r["result"].(map[string]any)["isError"] == true {
+		t.Fatalf("success marked error: %v", r)
+	}
+
+	// failure stays a text error
+	mcpNote(t, p, map[string]any{
+		"jsonrpc": "2.0", "id": 2, "method": "tools/call",
+		"params": map[string]any{"name": "screenshot",
+			"arguments": map[string]any{"tab": 7}}})
+	req = readNM(t, host.outR)
+	writeNM(t, host.inW, map[string]any{
+		"id": req["id"], "ok": false,
+		"error": "Only the active tab can be captured."})
+	r = mcpRead(t, p.outBuf)
+	res := r["result"].(map[string]any)
+	if res["isError"] != true {
+		t.Fatalf("error not marked: %v", r)
+	}
+	item = res["content"].([]any)[0].(map[string]any)
+	if item["type"] != "text" ||
+		item["text"] != "Only the active tab can be captured." {
+		t.Fatalf("error content: %v", item)
+	}
+
+	// malformed image result falls back to text json
+	mcpNote(t, p, map[string]any{
+		"jsonrpc": "2.0", "id": 3, "method": "tools/call",
+		"params": map[string]any{"name": "screenshot",
+			"arguments": map[string]any{"tab": 7}}})
+	req = readNM(t, host.outR)
+	writeNM(t, host.inW, map[string]any{
+		"id": req["id"], "ok": true,
+		"result": map[string]any{"mimeType": "image/jpeg"}})
+	r = mcpRead(t, p.outBuf)
+	item = mcpReadItems(r)[0]
+	if item["type"] != "text" {
+		t.Fatalf("malformed result must fall back to text: %v", item)
+	}
+}
+
+func mcpReadItems(r map[string]any) []map[string]any {
+	var out []map[string]any
+	for _, c := range r["result"].(map[string]any)["content"].([]any) {
+		out = append(out, c.(map[string]any))
+	}
+	return out
 }
 
 func mcpRead(t *testing.T, out *bufio.Reader) map[string]any {

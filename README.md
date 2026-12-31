@@ -92,20 +92,26 @@ The popup UI is in Russian; the labels below match it exactly.
    Firefox itself asks for the site permission and remembers it
    (`about:addons` can remove it later). The toolbar badge shows
    **ВКЛ**, and the tab icon becomes an amber triangle with `!`.
-3. Tick **Ассистент сам управляет сайтом** if the assistant may
+3. Tick **Ассистент видит снимки страницы** if the assistant may
+   take screenshots of the visible page area. The fixed warning under
+   it is literal: the picture shows the page as on the screen, hidden
+   words included. Screenshots change neither the badge nor the tab
+   icon. See the `screenshot` tool notes below for the front-tab and
+   reload limits.
+4. Tick **Ассистент сам управляет сайтом** if the assistant may
    manage the page (the warning «Может нажимать, заполнять поля и
    прокручивать. Действия могут отправить данные или оформить
    заказ.» is displayed under it). The badge turns amber, the tab
    icon becomes a red triangle with `!`, and the tooltip says the
    assistant may read and manage the site.
-4. «Что видит ассистент» expands to the exact data the client would
+5. «Что видит ассистент» expands to the exact data the client would
    get — it sends nothing. «Скрытые слова» opens the word-masking
    page. «Отключить везде» drops every open access. When the helper
    is unreachable, a warning line appears («Нет связи с
    программой-помощником.» or «Firefox не нашёл программу-помощник…»
    with the `install` hint); the popup retries the connection
    automatically on every open.
-5. Ask your MCP client to use the page. Reads and actions happen
+6. Ask your MCP client to use the page. Reads and actions happen
    only on MCP requests while access is on.
 
 Access ends when the checkbox is cleared, the tab closes or leaves
@@ -131,9 +137,17 @@ server over stdio works:
 
 (Or `go run /ABSOLUTE/PATH/native --mcp` when running from source.)
 
-Tools: `list_tabs`, `read_page(tab, offset?)`,
+Tools: `list_tabs`, `read_page(tab, offset?)`, `screenshot(tab)`,
 `list_click_targets(tab)`, `click(tab, target)`, `list_fields(tab)`,
 `fill_field(tab, target, text)`, `scroll(tab, direction)`.
+`screenshot` returns MCP image content: a JPEG of the visible part of
+the page, at most 1280 px wide. The image is the page exactly as on
+the screen — hidden-word masking does not apply to it. Capture needs
+the «Ассистент видит снимки страницы» checkbox and works only for the
+front tab; after a reload or navigation it fails until the user
+clicks the toolbar button again (Firefox ties the activeTab capture
+permission to the document, and `tabs.captureTab` exists only for
+`<all_urls>` extensions, which this one never is).
 `read_page`, `list_click_targets`, `list_fields` and each `list_tabs`
 entry also return `replacements`: the exact placeholder strings the
 «Скрытые слова» rules inserted (`[]` without the flag if none;

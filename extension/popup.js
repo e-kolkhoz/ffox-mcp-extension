@@ -6,7 +6,8 @@ let state = null;
 let seenData = null;
 
 const el = {};
-for (const id of ['site', 'version', 'read', 'control', 'last', 'helper',
+for (const id of ['site', 'version', 'read', 'shot', 'shotNote', 'control',
+    'last', 'helper',
     'seen', 'seenHtml', 'seenOut', 'seenTrunc', 'seenErr', 'words',
     'others', 'othersN', 'stopAll']) {
   el[id] = document.getElementById(id);
@@ -47,8 +48,10 @@ function render(s) {
   const off = !s || s.site === null;
   el.site.textContent = off ? 'Эту страницу читать нельзя.' : s.site;
   el.read.disabled = off;
+  el.shot.disabled = off;
   el.control.disabled = off;
   el.read.checked = !!(s && s.read);
+  el.shot.checked = !!(s && s.screenshot);
   el.control.checked = !!(s && s.control);
   el.last.hidden = !(s && s.lastReadAt);
   if (s && s.lastReadAt) {
@@ -74,24 +77,33 @@ function render(s) {
 /* Firefox only accepts permissions.request() synchronously inside the
  * click handler, and it may draw its question behind this popup
  * (bug 1798454): request first, tell the background, then close. */
-async function apply(read, control) {
+async function apply(read, control, screenshot) {
   const ask = read && !state.permitted;
   if (ask) browser.permissions.request(
     { origins: [state.pattern] }).catch(() => {});
   /* The displayed origin travels along: the background enables only
    * when it still matches the tab's current origin. */
   const next = await send({ op: 'set', read: read, control: control,
+                            screenshot: screenshot,
                             origin: state.origin });
   if (ask) return window.close();
   render(next);
 }
 
+/* Screenshots and management each depend on reading alone: turning
+ * reading off takes both with it, turning either on never implies
+ * the other. */
 el.read.addEventListener('click', () => {
-  apply(el.read.checked,
-        el.read.checked && state.read ? state.control : false);
+  const on = el.read.checked;
+  apply(on,
+        on && state.read ? state.control : false,
+        on && state.read ? state.screenshot : false);
+});
+el.shot.addEventListener('click', () => {
+  apply(true, state.control, el.shot.checked);
 });
 el.control.addEventListener('click', () => {
-  apply(true, el.control.checked);
+  apply(true, el.control.checked, state.screenshot);
 });
 
 function renderSeen() {

@@ -28,7 +28,7 @@ var supportedRevisions = []string{
 
 var serverInfo = map[string]any{
 	"name":    "firefox-tab-mcp",
-	"version": "0.5.0",
+	"version": "0.6.0",
 }
 
 const (
@@ -75,6 +75,26 @@ var tools = []any{
 			"properties": map[string]any{
 				"tab":    map[string]any{"type": "integer"},
 				"offset": map[string]any{"type": "integer", "minimum": 0},
+			},
+			"required":             []any{"tab"},
+			"additionalProperties": false,
+		},
+	},
+	map[string]any{
+		"name": "screenshot",
+		"description": "Take a screenshot of the visible part of a" +
+			" shared tab's page as a JPEG image. Only what is on" +
+			" screen right now is captured; scroll first if you" +
+			" need another part. The image shows the page exactly" +
+			" as on the screen: words the user chose to hide are" +
+			" NOT replaced in it, so anything visible in the tab," +
+			" including secrets, is visible in the image. Works" +
+			" only when the user has allowed screenshots for that" +
+			" tab, and usually only while the tab is active.",
+		"inputSchema": map[string]any{
+			"type": "object",
+			"properties": map[string]any{
+				"tab": map[string]any{"type": "integer"},
 			},
 			"required":             []any{"tab"},
 			"additionalProperties": false,
@@ -234,6 +254,10 @@ var toolCalls = map[string]toolSpec{
 		map[string]func(json.RawMessage) bool{"tab": isInt},
 		map[string]func(json.RawMessage) bool{"offset": isOffset},
 		"read",
+	},
+	"screenshot": {
+		map[string]func(json.RawMessage) bool{"tab": isInt},
+		nil, "screenshot",
 	},
 	"list_click_targets": {
 		map[string]func(json.RawMessage) bool{"tab": isInt},
@@ -496,6 +520,24 @@ func (s *mcpServer) toolsCall(id json.RawMessage,
 	s.callBridgeTool(id, req)
 }
 
+// imageResult picks the screenshot fields out of a bridge result;
+// anything malformed falls back to the plain text wrapping.
+func imageResult(raw json.RawMessage) (string, string, bool) {
+	obj, ok := asObject(raw)
+	if !ok {
+		return "", "", false
+	}
+	img, ok := rawString(obj["image"])
+	if !ok || img == "" {
+		return "", "", false
+	}
+	mime, ok := rawString(obj["mimeType"])
+	if !ok || mime == "" {
+		return "", "", false
+	}
+	return img, mime, true
+}
+
 func (s *mcpServer) callBridgeTool(id json.RawMessage,
 	req map[string]json.RawMessage) {
 	reply, err := bridgeCall(req)
@@ -510,6 +552,17 @@ func (s *mcpServer) callBridgeTool(id json.RawMessage,
 	}
 	if string(bytes.TrimSpace(reply["ok"])) == "true" {
 		if result, ok := reply["result"]; ok {
+			if op, _ := rawString(req["op"]); op == "screenshot" {
+				if img, mime, yes := imageResult(result); yes {
+					s.result(id, map[string]any{
+						"content": []any{map[string]any{
+							"type":     "image",
+							"data":     img,
+							"mimeType": mime}},
+					})
+					return
+				}
+			}
 			s.result(id, map[string]any{
 				"content": []any{map[string]any{
 					"type": "text",
