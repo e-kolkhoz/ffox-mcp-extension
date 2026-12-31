@@ -70,8 +70,8 @@ func TestXPILayout(t *testing.T) {
 		}
 	}
 	want := []string{
-		"background.js", "clicks.js", "document.js", "icon.svg",
-		"manifest.json", "mask.js", "popup.html", "popup.js",
+		"LICENSE", "background.js", "clicks.js", "document.js",
+		"icon.svg", "manifest.json", "mask.js", "popup.html", "popup.js",
 		"tab-icon.js", "words.html", "words.js"}
 	if len(names) != len(want) {
 		t.Fatalf("names: %v", names)

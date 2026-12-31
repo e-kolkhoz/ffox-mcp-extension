@@ -24,18 +24,20 @@ import (
 const xpiName = "firefox-tab-mcp.xpi"
 
 // Explicit payload allowlist: only these source files ship.
-var extFiles = []string{
-	"manifest.json",
-	"background.js",
-	"document.js",
-	"clicks.js",
-	"mask.js",
-	"tab-icon.js",
-	"popup.html",
-	"popup.js",
-	"words.html",
-	"words.js",
-	"icon.svg",
+// Pairs are XPI entry name and source path relative to the repo root.
+var xpiFiles = [][2]string{
+	{"LICENSE", "LICENSE"},
+	{"background.js", "extension/background.js"},
+	{"clicks.js", "extension/clicks.js"},
+	{"document.js", "extension/document.js"},
+	{"icon.svg", "extension/icon.svg"},
+	{"manifest.json", "extension/manifest.json"},
+	{"mask.js", "extension/mask.js"},
+	{"popup.html", "extension/popup.html"},
+	{"popup.js", "extension/popup.js"},
+	{"tab-icon.js", "extension/tab-icon.js"},
+	{"words.html", "extension/words.html"},
+	{"words.js", "extension/words.js"},
 }
 
 var targets = [][2]string{
@@ -128,16 +130,17 @@ func deterministicZIP(items [][2][]byte) []byte {
 	return out.Bytes()
 }
 
-func collect(root string, names []string) ([][2][]byte, error) {
+func collect(root string, files [][2]string) ([][2][]byte, error) {
 	var items [][2][]byte
-	for _, rel := range names {
+	for _, file := range files {
+		name, rel := file[0], file[1]
 		data, err := normalizedBytes(filepath.Join(root, rel))
 		if err != nil {
 			return nil, fmt.Errorf(
 				"required build input missing or invalid: %s (%v)",
 				rel, err)
 		}
-		items = append(items, [2][]byte{[]byte(rel), data})
+		items = append(items, [2][]byte{[]byte(name), data})
 	}
 	sort.Slice(items, func(i, j int) bool {
 		return string(items[i][0]) < string(items[j][0])
@@ -193,7 +196,7 @@ func build(out string) error {
 		return err
 	}
 	root := repoRoot()
-	items, err := collect(filepath.Join(root, "extension"), extFiles)
+	items, err := collect(root, xpiFiles)
 	if err != nil {
 		return err
 	}

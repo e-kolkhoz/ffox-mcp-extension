@@ -43,8 +43,8 @@ cmp dist/firefox-tab-mcp.xpi /tmp/b2/firefox-tab-mcp.xpi
 cmp dist/firefox-tab-mcp-linux-amd64 /tmp/b2/firefox-tab-mcp-linux-amd64
 ```
 
-Build inputs are an explicit allowlist: `manifest.json`,
-`background.js`, `document.js`, `clicks.js`, `mask.js`,
+Build inputs are an explicit allowlist: `LICENSE` (repo root),
+`manifest.json`, `background.js`, `document.js`, `clicks.js`, `mask.js`,
 `tab-icon.js`, `popup.html`, `popup.js`, `words.html`, `words.js`,
 `icon.svg` (extension) plus the Go sources in `native/`. No
 dependencies, no network. Building needs Go >= 1.22 and produces one
