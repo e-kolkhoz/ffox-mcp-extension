@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Скрытые слова</title>
+<style>
+:root {
+  --bg: #ffffff; --fg: #1a1a1a; --muted: #6b7280; --line: #e5e7eb;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #1c1b22; --fg: #fbfbfe; --muted: #9f9fad; --line: #3a3a44; }
+}
+body {
+  font: 14px/1.5 system-ui, sans-serif; margin: 0; padding: 16px 20px;
+  max-width: 560px; background: var(--bg); color: var(--fg);
+}
+.muted { color: var(--muted); font-size: 13px; }
+.row { display: flex; gap: 6px; align-items: center; padding: 3px 0; }
+.row input {
+  flex: 1; min-width: 0; padding: 4px 6px; font: inherit;
+  color: inherit; background: var(--bg);
+  border: 1px solid var(--line); border-radius: 4px;
+}
+.row button {
+  border: 1px solid var(--line); background: var(--bg);
+  color: var(--muted); border-radius: 4px; cursor: pointer;
+}
+#add { margin-top: 8px; }
+#status { margin-top: 8px; min-height: 1em; }
+</style>
+</head>
+<body>
+  <h1>Скрытые слова</h1>
+  <p class="muted">Ассистент увидит замену вместо этих слов. Регистр букв не важен.</p>
+  <div id="rows"></div>
+  <button id="add" type="button">Добавить</button>
+  <div id="status" class="muted"></div>
+  <script src="words.js"></script>
+</body>
+</html>

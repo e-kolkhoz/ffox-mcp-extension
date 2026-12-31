@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Вкладка для ассистента</title>
+<style>
+:root {
+  --bg: #ffffff;
+  --fg: #1a1a1a;
+  --muted: #6b7280;
+  --warn-bg: #fff7ed;
+  --warn-fg: #9a3412;
+  --line: #e5e7eb;
+  --link: #2e6da4;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #1c1b22; --fg: #fbfbfe; --muted: #9f9fad;
+    --warn-bg: #2d1f10; --warn-fg: #fbbf24;
+    --line: #3a3a44; --link: #82c0ff;
+  }
+}
+body {
+  font: 13px/1.45 system-ui, sans-serif;
+  margin: 0;
+  padding: 10px 12px;
+  max-width: 340px;
+  background: var(--bg);
+  color: var(--fg);
+}
+#head { display: flex; align-items: baseline; justify-content: space-between;
+  gap: 8px; margin-bottom: 8px; }
+#site { font-weight: 600; word-break: break-all; min-width: 0; }
+#version { white-space: nowrap; }
+label.row { display: flex; gap: 6px; align-items: center; padding: 3px 0; }
+.muted { color: var(--muted); font-size: 12px; }
+.warn {
+  background: var(--warn-bg); color: var(--warn-fg);
+  padding: 5px 7px; border-radius: 4px; margin-top: 6px;
+  word-break: break-word;
+}
+#last { margin-top: 4px; }
+#seen { margin-top: 8px; border-top: 1px solid var(--line); padding-top: 6px; }
+#seen summary { cursor: pointer; }
+#seen pre {
+  max-height: 240px; overflow: auto; margin: 6px 0 0;
+  padding: 6px; border: 1px solid var(--line); border-radius: 4px;
+  font-size: 11px; white-space: pre-wrap; word-break: break-word;
+}
+a { color: var(--link); }
+#words-line, #others { margin-top: 8px; }
+</style>
+</head>
+<body>
+  <div id="head">
+    <div id="site">…</div>
+    <span id="version" class="muted"></span>
+  </div>
+  <label class="row"><input type="checkbox" id="read" disabled> Ассистент читает эту вкладку</label>
+  <label class="row"><input type="checkbox" id="control" disabled> Ассистент сам управляет сайтом</label>
+  <div class="muted">Может нажимать, заполнять поля и прокручивать. Действия могут отправить данные или оформить заказ.</div>
+  <div id="last" class="muted" hidden></div>
+  <div id="helper" class="warn" hidden></div>
+  <details id="seen">
+    <summary>Что видит ассистент</summary>
+    <label class="row"><input type="checkbox" id="seenHtml"> Показать с разметкой</label>
+    <pre id="seenOut"></pre>
+    <div id="seenTrunc" class="muted" hidden>Страница большая: передаётся только её начало.</div>
+    <div id="seenErr" class="warn" hidden></div>
+  </details>
+  <div id="words-line"><a href="#" id="words">Скрытые слова</a></div>
+  <div id="others" class="muted" hidden>Доступ открыт и в других вкладках (<span id="othersN"></span>). <a href="#" id="stopAll">Отключить везде</a></div>
+  <script src="popup.js"></script>
+</body>
+</html>
